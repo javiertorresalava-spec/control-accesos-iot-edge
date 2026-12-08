@@ -1,0 +1,17 @@
+nohup: ignoring input
+[0:43:40.944625304] [3679]  INFO Camera camera_manager.cpp:340 libcamera v0.7.2+rpt20260817
+[0:43:40.965770115] [3688]  INFO RPI pipeline_base.cpp:1133 Using configuration file '/usr/share/libcamera/pipeline/rpi/vc4/rpi_apps.yaml'
+[0:43:41.001033208] [3688]  INFO IPAProxy ipa_proxy.cpp:184 Using tuning file /tmp/tmp0yof8okw
+[0:43:41.006242108] [3688]  INFO Camera camera_manager.cpp:223 Adding camera '/base/soc/i2c0mux/i2c@1/ov5647@36' for pipeline handler rpi/vc4
+[0:43:41.006358703] [3688]  INFO RPI vc4.cpp:445 Registered camera /base/soc/i2c0mux/i2c@1/ov5647@36 to Unicam device /dev/media3 and ISP device /dev/media0
+[0:43:41.014005415] [3679]  INFO Camera camera.cpp:1216 configuring streams: (0) 640x480-RGB888/sRGB (1) 640x480-SGBRG10_CSI2P/RAW
+[0:43:41.014638491] [3688]  INFO RPI vc4.cpp:620 Sensor: /base/soc/i2c0mux/i2c@1/ov5647@36 - Selected sensor format: 640x480-SGBRG10_1X10/RAW - Selected unicam format: 640x480-pGAA/RAW
+ * Serving Flask app 'camera'
+ * Debug mode: off
+WARNING: This is a development server. Do not use it in a production deployment. Use a production WSGI server instead.
+ * Running on all addresses (0.0.0.0)
+ * Running on http://127.0.0.1:5001
+ * Running on http://192.168.1.23:5001
+Press CTRL+C to quit
+192.168.1.11 - - [07/Dec/2026 20:36:35] "GET /video_feed HTTP/1.1" 200 -
+192.168.1.47 - - [07/Dec/2026 20:36:42] "GET /video_feed HTTP/1.1" 200 -

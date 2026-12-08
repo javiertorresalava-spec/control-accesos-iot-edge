@@ -1,0 +1,362 @@
+body {
+    font-family: Arial, sans-serif;
+    background-color: #f4f6f9;
+    margin: 0;
+    padding: 20px;
+}
+
+h1 {
+    color: #2c3e50;
+}
+
+.dashboard {
+    display: flex;
+    gap: 20px;
+    flex-wrap: wrap;
+}
+
+.card {
+    background: white;
+    width: 220px;
+    padding: 20px;
+    border-radius: 12px;
+    box-shadow: 0px 2px 6px rgba(0,0,0,0.15);
+}
+
+.card h2 {
+    margin: 0;
+    color: #34495e;
+}
+
+.card p {
+    font-size: 32px;
+    font-weight: bold;
+    color: #3498db;
+}
+
+table {
+    width: 100%;
+    background: white;
+    border-collapse: collapse;
+    margin-top: 20px;
+}
+
+table th,
+table td {
+    padding: 12px;
+    border: 1px solid #ddd;
+}
+
+table th {
+    background: #3498db;
+    color: white;
+}
+
+.galeria {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+    margin-top: 20px;
+}
+
+.galeria img {
+    width: 250px;
+    border-radius: 10px;
+}
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    font-family:Arial, sans-serif;
+    background:#f4f6f9;
+}
+
+.container{
+    display:flex;
+    min-height:100vh;
+}
+
+.sidebar{
+    width:250px;
+    background:#1e293b;
+    color:white;
+    padding:20px;
+}
+
+.sidebar h2{
+    margin-bottom:30px;
+}
+
+.sidebar ul{
+    list-style:none;
+}
+
+.sidebar li{
+    margin-bottom:15px;
+}
+
+.sidebar a{
+    color:white;
+    text-decoration:none;
+}
+
+.content{
+    flex:1;
+    padding:30px;
+}
+
+.cards{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:20px;
+}
+
+.card{
+    background:white;
+    padding:20px;
+    border-radius:12px;
+    box-shadow:0 2px 8px rgba(0,0,0,.1);
+}
+
+.card h3{
+    color:#555;
+}
+
+.card p{
+    font-size:32px;
+    font-weight:bold;
+    color:#2563eb;
+    margin-top:10px;
+}
+
+.section{
+    margin-top:40px;
+}
+
+table{
+    width:100%;
+    border-collapse:collapse;
+    background:white;
+}
+
+table th{
+    background:#2563eb;
+    color:white;
+}
+
+table th,
+table td{
+    padding:12px;
+    border:1px solid #ddd;
+}
+
+.gallery{
+    display:flex;
+    flex-wrap:wrap;
+    gap:15px;
+}
+
+.gallery img{
+    width:250px;
+    border-radius:10px;
+    box-shadow:0 2px 8px rgba(0,0,0,.2);
+}
+
+.status{
+    display:grid;
+    grid-template-columns:repeat(auto-fit,minmax(220px,1fr));
+    gap:20px;
+}
+
+.grafico-container{
+    background:white;
+    padding:20px;
+    border-radius:12px;
+    box-shadow:0 2px 8px rgba(0,0,0,.1);
+    height:400px;
+    margin-top:20px;
+
+    #graficoResumen{
+        max-height:350px;
+    }
+}
+
+
+
+iframe{
+    width:100%;
+    height:500px;
+    border:none;
+    border-radius:10px;
+}
+
+@media(max-width:768px){
+
+    .sidebar{
+        display:none;
+    }
+
+    .content{
+        width:100%;
+    }
+}
+
+.estado-ok{
+    color:#16a34a !important;
+}
+
+.estado-warning{
+    color:#f59e0b !important;
+}
+
+.estado-error{
+    color:#dc2626 !important;
+}
+
+tbody tr:hover{
+    background:#e0ecff;
+    cursor:pointer;
+}
+
+.dark-mode{
+    background:#111827;
+    color:white;
+}
+
+.dark-mode .card{
+    background:#1f2937;
+    color:white;
+}
+
+.dark-mode table{
+    background:#1f2937;
+}
+
+.dark-mode td{
+    color:white;
+}
+
+.dark-mode .grafico-container{
+    background:#1f2937;
+}
+
+html{
+    scroll-behavior:smooth;
+}
+
+.clickable-card{
+
+    cursor:pointer;
+
+    transition:0.3s;
+
+}
+
+.clickable-card:hover{
+
+    transform:translateY(-5px);
+
+    box-shadow:0 10px 25px rgba(0,0,0,0.2);
+
+}
+
+#detallePanel{
+
+    background:white;
+
+    border-radius:12px;
+
+    padding:20px;
+
+    margin:20px 0;
+
+    box-shadow:0 3px 10px rgba(0,0,0,.1);
+
+}
+
+.dark-mode #detallePanel{
+
+    background:#1f2937;
+
+}
+
+html{
+    scroll-behavior:smooth;
+}
+
+html{
+    scroll-behavior:smooth;
+}
+
+.sidebar ul{
+    list-style:none;
+    padding:0;
+}
+
+.sidebar ul li{
+    margin:12px 0;
+}
+
+.sidebar ul li a{
+
+    color:white;
+
+    text-decoration:none;
+
+    display:block;
+
+    padding:10px;
+
+    border-radius:8px;
+
+    transition:0.3s;
+
+}
+
+.sidebar ul li a:hover{
+
+    background:#2563eb;
+
+}
+
+.camera-stream{
+
+    width:100%;
+
+    max-width:900px;
+
+    border-radius:12px;
+
+    border:3px solid #0d6efd;
+
+    background:black;
+
+    box-shadow:0 0 10px rgba(0,0,0,0.3);
+}
+
+.estado-ok{
+
+    color:#28a745;
+
+    font-weight:bold;
+}
+
+.notificacion-card{
+
+    background:white;
+
+    border-left:5px solid #f59e0b;
+
+    padding:12px;
+
+    margin:10px 0;
+
+    border-radius:8px;
+
+    box-shadow:0 2px 5px rgba(0,0,0,.1);
+
+}

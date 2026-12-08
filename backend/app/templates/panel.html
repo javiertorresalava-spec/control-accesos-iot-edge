@@ -1,0 +1,822 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+
+<meta charset="UTF-8">
+
+<meta name="viewport"
+content="width=device-width, initial-scale=1.0">
+
+<title>Panel Administrativo</title>
+
+<p id="ultimaActualizacion">
+Última actualización:
+{{ fecha.strftime('%d/%m/%Y %H:%M:%S') }}
+</p>
+
+<br>
+
+<link rel="stylesheet" href="/static/style.css">
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+<style>
+.seccion-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 14px;
+}
+
+.seccion-acciones {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.estado-auto {
+    font-size: 12px;
+    color: #64748b;
+}
+
+.btn-actualizar {
+    background: #2563eb;
+    color: white;
+    border: none;
+    padding: 8px 14px;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.btn-actualizar:hover {
+    background: #1d4ed8;
+}
+
+.notificacion-card {
+    width: 100%;
+    background: white;
+    border-left: 5px solid #f59e0b;
+    padding: 14px 16px;
+    margin: 10px 0;
+    border-radius: 10px;
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.08);
+}
+
+.notificacion-card.alerta-critica {
+    border-left-color: #dc2626;
+}
+
+.notificacion-card.alerta-timbre {
+    border-left-color: #2563eb;
+}
+
+.notificacion-card.alerta-ok {
+    border-left-color: #16a34a;
+}
+
+.notificacion-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 6px;
+}
+
+.notificacion-card h3 {
+    margin: 0;
+    font-size: 15px;
+    color: #0f172a;
+}
+
+.notificacion-card p {
+    margin: 4px 0 0 0;
+    font-size: 12.5px !important;
+    font-weight: normal !important;
+    color: #64748b !important;
+}
+
+.badge-casa {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+    background: #e0e7ff;
+    color: #1e3a8a;
+}
+
+.badge-tipo {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 11.5px;
+    font-weight: 700;
+}
+
+.badge-residente {
+    background: #dbeafe;
+    color: #1d4ed8;
+}
+
+.badge-visitante {
+    background: #dcfce7;
+    color: #15803d;
+}
+
+.evidencia-card {
+    width: 265px;
+    background: white;
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
+    display: flex;
+    flex-direction: column;
+    transition: transform 0.2s;
+}
+
+.evidencia-card:hover {
+    transform: translateY(-3px);
+}
+
+.evidencia-card img {
+    width: 100%;
+    height: 185px;
+    object-fit: cover;
+    border-radius: 0;
+    box-shadow: none;
+    display: block;
+}
+
+.evidencia-info {
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+}
+
+.evidencia-badges {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+}
+
+.evidencia-usuario {
+    font-size: 14px;
+    font-weight: 700;
+    color: #0f172a;
+    word-break: break-word;
+}
+
+.evidencia-fecha {
+    font-size: 12px;
+    color: #64748b;
+}
+
+.dark-mode .notificacion-card,
+.dark-mode .evidencia-card {
+    background: #1f2937;
+    color: #f8fafc;
+}
+
+.dark-mode .notificacion-card h3,
+.dark-mode .evidencia-usuario {
+    color: #f8fafc;
+}
+
+.dark-mode .notificacion-card p,
+.dark-mode .evidencia-fecha,
+.dark-mode .estado-auto {
+    color: #94a3b8 !important;
+}
+</style>
+
+</head>
+
+<body>
+
+<div class="container">
+
+    <div class="sidebar">
+
+        <h2>Control de Accesos</h2>
+
+        <ul>
+            <li>
+                <a href="#dashboard">
+                    📊 Dashboard
+                </a>
+            </li>
+
+            <li>
+                <a href="#resumen">
+                    📈 Resumen General
+                </a>
+            </li>
+
+            <li>
+                <a href="#estado">
+                    ⚙️ Estado del Sistema
+                </a>
+            </li>
+
+            <li>
+                <a href="#historial">
+                    📋 Historial
+                </a>
+            </li>
+
+            <li>
+                <a href="#notificaciones">
+                    🔔 Notificaciones
+                </a>
+            </li>
+
+            <li>
+                <a href="#evidencias">
+                    📸 Evidencias
+                </a>
+            </li>
+
+            <li>
+                <a href="#camara">
+                    🎥 Cámara en Vivo
+                </a>
+            </li>
+
+        </ul>
+
+    </div>
+
+    <div class="content">
+
+        <button id="modoOscuro">
+        🌙 Tema Oscuro
+        </button>
+
+        <br><br>
+
+        <h1>
+        Sistema Inteligente de Control de Accesos
+        </h1>
+
+        <p>
+        Monitoreo y gestión de residentes, visitantes y accesos en tiempo real
+        </p>
+        <br>
+
+        <br>
+
+        <div class="cards" id="dashboard">
+
+            <div class="card">
+                <h3>🏠 Viviendas</h3>
+                <p id="totalViviendas">
+                    {{ dashboard.viviendas }}
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>👤 Usuarios</h3>
+                <p id="totalUsuarios">
+                    {{ dashboard.usuarios }}
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>🚶 Visitantes</h3>
+                <p id="totalVisitantes">
+                    {{ dashboard.visitantes }}
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>🔑 Códigos</h3>
+                <p id="totalCodigos">
+                    {{ dashboard.codigos_temporales }}
+                </p>
+            </div>
+
+            <div class="card">
+                <h3>📋 Accesos</h3>
+                <p id="totalAccesos">
+                    {{ dashboard.accesos_registrados }}
+                </p>
+            </div>
+
+        </div>
+
+        <div class="section" id="resumen">
+
+            <h2>Resumen General</h2>
+
+            <br>
+
+            <div class="grafico-container">
+
+                <canvas id="graficoResumen"></canvas>
+
+            </div>
+
+            <br>
+
+            <h2>Accesos por Tipo de Usuario</h2>
+
+            <div class="grafico-container">
+                <canvas id="graficoTipos"></canvas>
+            </div>
+
+        </div>
+
+        <div class="section" id="estado">
+            <h2>Estado del Sistema</h2>
+            <br>
+            <div class="status">
+                <div class="card">
+                    <h3>API</h3>
+                    <p class="estado-ok">
+                        🟢 {{ sistema.api }}
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>Base de Datos</h3>
+                    <p class="estado-ok">
+                        🟢 {{ sistema.base_datos }}
+                    </p>
+                </div>
+
+                <div class="card">
+                    <h3>MQTT</h3>
+                    <p class="estado-ok">
+                        🟢 {{ sistema.mqtt }}
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="section" id="historial">
+            <h2>Últimos Accesos</h2>
+
+            <input
+                 type="text"
+                id="buscarHistorial"
+                placeholder="Buscar usuario..."
+                style="
+                    width:300px;
+                    padding:10px;
+                    margin:10px 0;
+                    border-radius:8px;
+                    border:1px solid #ccc;
+                "
+            >
+
+            <br>
+
+            <table id="tablaAccesos">
+                <thead>
+                    <tr>
+                        <th>Usuario</th>
+                        <th>Tipo</th>
+                    </tr>
+                </thead>
+                <tbody>
+                {% for acceso in historial %}
+                    <tr>
+                        <td>{{ acceso.usuario }}</td>
+                        <td>{{ acceso.tipo_usuario }}</td>
+                    </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+
+        <div class="section" id="camara">
+
+            <div class="card-header">
+                <span>📹 Cámara Principal</span>
+            </div>
+
+            <p class="estado-ok">
+                🟢 Streaming activo
+            </p>
+
+            <img
+                src="/video_feed"
+                style="width:100%; border-radius:10px;"
+                class="camera-stream"
+                alt="Camara en vivo">
+
+        </div>
+
+        <div class="section" id="notificaciones">
+            <div class="seccion-header">
+                <h2>🔔 Notificaciones</h2>
+                <div class="seccion-acciones">
+                    <span class="estado-auto" id="estado-notificaciones">Actualización automática</span>
+                    <button class="btn-actualizar" onclick="cargarNotificaciones(true)">
+                        Actualizar
+                    </button>
+                </div>
+            </div>
+
+            <div id="notificaciones-lista">
+                Cargando notificaciones...
+            </div>
+        </div>
+
+        <div class="section" id="evidencias">
+            <div class="seccion-header">
+                <h2>📸 Evidencias Recientes</h2>
+                <div class="seccion-acciones">
+                    <span class="estado-auto" id="estado-evidencias">Actualización automática cada 5 s</span>
+                    <button class="btn-actualizar" onclick="cargarEvidencias(true)">
+                        Actualizar
+                    </button>
+                </div>
+            </div>
+
+            <div class="gallery" id="galeria-evidencias">
+
+                {% for evidencia in evidencias %}
+                <div class="evidencia-card">
+                    <a href="{{ evidencia.foto }}" target="_blank">
+                        <img src="{{ evidencia.foto }}" alt="Evidencia">
+                    </a>
+                    <div class="evidencia-info">
+                        <div class="evidencia-badges">
+                            <span class="badge-casa">
+                                {% if evidencia.vivienda_id %}Casa {{ evidencia.vivienda_id }}{% else %}Acceso{% endif %}
+                            </span>
+                            {% if evidencia.tipo_usuario %}
+                            <span class="badge-tipo {% if evidencia.tipo_usuario == 'Visitante' %}badge-visitante{% else %}badge-residente{% endif %}">
+                                {{ evidencia.tipo_usuario }}
+                            </span>
+                            {% endif %}
+                        </div>
+                        <div class="evidencia-usuario">{{ evidencia.usuario }}</div>
+                        <div class="evidencia-fecha">🕒 {{ evidencia.fecha }}</div>
+                    </div>
+                </div>
+                {% endfor %}
+
+            </div>
+
+        </div>
+    </div>
+</div>
+
+<script>
+
+const viviendas =
+{{ dashboard.viviendas }};
+
+const usuarios =
+{{ dashboard.usuarios }};
+
+const visitantes =
+{{ dashboard.visitantes }};
+
+const accesos =
+{{ dashboard.accesos_registrados }};
+
+const ctx =
+document.getElementById(
+'graficoResumen'
+);
+
+new Chart(ctx, {
+
+    type: 'bar',
+
+    data: {
+
+        labels: [
+            'Viviendas',
+            'Usuarios',
+            'Visitantes',
+            'Accesos'
+        ],
+
+        datasets: [{
+
+            label: 'Cantidad',
+
+            data: [
+                viviendas,
+                usuarios,
+                visitantes,
+                accesos
+            ],
+
+            backgroundColor: [
+                '#2563eb',
+                '#16a34a',
+                '#f59e0b',
+                '#dc2626'
+            ]
+
+        }]
+    },
+
+    options: {
+
+        responsive: true,
+
+        plugins: {
+
+            legend: {
+                display: false
+            }
+
+        }
+
+    }
+
+});
+
+new Chart(
+    document.getElementById('graficoTipos'),
+    {
+        type: 'pie',
+
+        data: {
+
+            labels: [
+                'Residentes',
+                'Visitantes'
+            ],
+
+            datasets: [{
+
+                data: [
+                    {{ graficos.residentes }},
+                    {{ graficos.visitantes }}
+                ],
+
+                backgroundColor: [
+                    '#2563eb',
+                    '#16a34a'
+                ]
+
+            }]
+        },
+
+        options: {
+            responsive: true
+        }
+    }
+);
+
+document
+.getElementById("modoOscuro")
+.addEventListener("click", () => {
+
+    document.body.classList.toggle(
+        "dark-mode"
+    );
+
+});
+
+async function actualizarDashboard(){
+    try{
+        const respuesta =
+        await fetch('/dashboard');
+
+        const datos =
+        await respuesta.json();
+
+        document.getElementById(
+            "totalViviendas"
+        ).textContent =
+        datos.resumen.viviendas;
+
+        document.getElementById(
+            "totalUsuarios"
+        ).textContent =
+        datos.resumen.usuarios;
+
+        document.getElementById(
+            "totalVisitantes"
+        ).textContent =
+        datos.resumen.visitantes;
+
+        document.getElementById(
+            "totalCodigos"
+        ).textContent =
+        datos.resumen.codigos_temporales;
+
+        document.getElementById(
+            "ultimaActualizacion"
+        ).innerHTML =
+        "Última actualización: " +
+        new Date().toLocaleString();
+
+    }
+    catch(error){
+
+        console.error(
+            "Error actualizando dashboard:",
+            error
+        );
+
+    }
+
+    document.getElementById(
+        "ultimaActualizacion"
+    ).innerHTML =
+    "Última actualización: " +
+    new Date().toLocaleString();
+}
+
+setInterval(
+    actualizarDashboard,
+    10000
+);
+
+document
+.getElementById("buscarHistorial")
+.addEventListener("keyup", function() {
+
+    let filtro =
+    this.value.toLowerCase();
+
+    let filas =
+    document.querySelectorAll(
+        "tbody tr"
+    );
+
+    filas.forEach(fila => {
+
+        let texto =
+        fila.innerText.toLowerCase();
+
+        if(texto.includes(filtro)){
+
+            fila.style.display = "";
+
+        }else{
+
+            fila.style.display = "none";
+
+        }
+
+    });
+
+});
+
+</script>
+
+<script>
+
+function formatearFechaPanel(fechaRaw) {
+    if (!fechaRaw) return "";
+    const limpio = String(fechaRaw).split(".")[0].replace("T", " ");
+    const partes = limpio.split(" ");
+    if (partes.length === 2) {
+        const [anio, mes, dia] = partes[0].split("-");
+        if (anio && mes && dia) {
+            return `${dia}/${mes}/${anio} ${partes[1]}`;
+        }
+    }
+    return limpio;
+}
+
+function escaparHtml(texto) {
+    return String(texto ?? "")
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+async function cargarNotificaciones(manual = false) {
+    const estadoEl = document.getElementById("estado-notificaciones");
+    if (manual && estadoEl) {
+        estadoEl.textContent = "Actualizando...";
+    }
+
+    try {
+        const respuesta = await fetch(`/notificaciones?t=${Date.now()}`);
+        if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+
+        const datos = await respuesta.json();
+        let html = "";
+
+        datos.forEach(n => {
+            const msg = String(n.mensaje || "");
+            const msgLower = msg.toLowerCase();
+            let claseTipo = "";
+            if (msgLower.includes("bloqueado") || msgLower.includes("fallido") || msgLower.includes("utilizado") || msgLower.includes("expirado")) {
+                claseTipo = "alerta-critica";
+            } else if (msgLower.includes("llamando") || msgLower.includes("timbre")) {
+                claseTipo = "alerta-timbre";
+            } else if (msgLower.includes("acceso")) {
+                claseTipo = "alerta-ok";
+            }
+
+            const etiquetaCasa = Number(n.vivienda_id) > 0
+                ? `Casa ${n.vivienda_id}`
+                : "General";
+
+            html += `
+            <div class="notificacion-card ${claseTipo}">
+                <div class="notificacion-top">
+                    <h3>${escaparHtml(msg)}</h3>
+                    <span class="badge-casa">${etiquetaCasa}</span>
+                </div>
+                <p>🕒 ${formatearFechaPanel(n.fecha)}</p>
+            </div>
+            `;
+        });
+
+        document.getElementById("notificaciones-lista").innerHTML =
+            html || "Sin notificaciones";
+
+        if (estadoEl) {
+            estadoEl.textContent = `Actualizado: ${new Date().toLocaleTimeString()}`;
+        }
+    } catch (error) {
+        console.error("Error cargando notificaciones:", error);
+        if (estadoEl) {
+            estadoEl.textContent = "Error al actualizar";
+        }
+    }
+}
+
+async function cargarEvidencias(manual = false) {
+    const estadoEl = document.getElementById("estado-evidencias");
+    if (manual && estadoEl) {
+        estadoEl.textContent = "Actualizando fotos...";
+    }
+
+    try {
+        const respuesta = await fetch(`/evidencias?t=${Date.now()}`);
+        if (!respuesta.ok) throw new Error(`HTTP ${respuesta.status}`);
+
+        const datos = await respuesta.json();
+        const galeria = document.getElementById("galeria-evidencias");
+
+        if (!datos.length) {
+            galeria.innerHTML = "<p>Sin evidencias registradas</p>";
+        } else {
+            let html = "";
+            datos.forEach(ev => {
+                const casaTexto = Number(ev.vivienda_id) > 0
+                    ? `Casa ${ev.vivienda_id}`
+                    : "Acceso";
+                const tipoTexto = String(ev.tipo_usuario || "").trim();
+                const claseBadgeTipo = tipoTexto.toLowerCase() === "visitante"
+                    ? "badge-visitante"
+                    : "badge-residente";
+                const usuarioTexto = escaparHtml(ev.usuario || "Usuario registrado");
+                const fechaTexto = formatearFechaPanel(ev.fecha);
+                const fotoUrl = escaparHtml(ev.foto || "");
+
+                html += `
+                <div class="evidencia-card">
+                    <a href="${fotoUrl}" target="_blank" title="Abrir imagen completa">
+                        <img src="${fotoUrl}" alt="Evidencia de ${usuarioTexto}">
+                    </a>
+                    <div class="evidencia-info">
+                        <div class="evidencia-badges">
+                            <span class="badge-casa">${casaTexto}</span>
+                            ${tipoTexto ? `<span class="badge-tipo ${claseBadgeTipo}">${escaparHtml(tipoTexto)}</span>` : ""}
+                        </div>
+                        <div class="evidencia-usuario">${usuarioTexto}</div>
+                        <div class="evidencia-fecha">🕒 ${fechaTexto}</div>
+                    </div>
+                </div>
+                `;
+            });
+            galeria.innerHTML = html;
+        }
+
+        if (estadoEl) {
+            estadoEl.textContent = `Actualizado: ${new Date().toLocaleTimeString()}`;
+        }
+    } catch (error) {
+        console.error("Error cargando evidencias:", error);
+        if (estadoEl) {
+            estadoEl.textContent = "Error al actualizar fotos";
+        }
+    }
+}
+
+cargarNotificaciones();
+cargarEvidencias();
+
+setInterval(() => {
+    cargarNotificaciones();
+    cargarEvidencias();
+}, 5000);
+</script>
+
+</body>
+</html>

@@ -1,0 +1,12 @@
+fastapi
+uvicorn
+sqlalchemy
+psycopg2-binary
+paho-mqtt
+jinja2
+opencv-python-headless
+numpy
+azure-storage-blob
+requests
+azure-iot-device
+firebase-admin

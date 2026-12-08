@@ -1,0 +1,11 @@
+__pycache__/
+*.py[cod]
+*.jpg
+*.jpeg
+*.png
+*.h264
+.env
+*.json
+!**/package.json
+.vscode/
+postgres_data/

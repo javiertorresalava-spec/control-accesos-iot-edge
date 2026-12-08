@@ -1,0 +1,65 @@
+services:
+
+  postgres:
+    image: postgres:17
+    container_name: capstone_postgres
+    restart: unless-stopped
+
+    environment:
+      POSTGRES_DB: controlaccesos
+      POSTGRES_USER: capstone
+      POSTGRES_PASSWORD: capstone123
+      TZ: America/Guayaquil
+      PGTZ: America/Guayaquil
+
+    ports:
+      - "5432:5432"
+
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+
+  mosquitto:
+    image: eclipse-mosquitto
+    container_name: capstone_mqtt
+    restart: unless-stopped
+
+    environment:
+      TZ: America/Guayaquil
+
+    ports:
+      - "1883:1883"
+      - "9001:9001"
+
+  backend:
+    build:
+      context: ./backend
+
+    container_name: capstone_backend
+    restart: unless-stopped
+
+    env_file:
+      - .env
+
+    environment:
+      TZ: America/Guayaquil
+
+    ports:
+      - "8000:8000"
+
+    privileged: true
+
+    devices:
+      - /dev/video0:/dev/video0
+      - /dev/media0:/dev/media0
+      - /dev/media1:/dev/media1
+      - /dev/media2:/dev/media2
+
+    depends_on:
+      - postgres
+      - mosquitto
+
+    volumes:
+      - ./fotos:/fotos
+
+volumes:
+  postgres_data:
