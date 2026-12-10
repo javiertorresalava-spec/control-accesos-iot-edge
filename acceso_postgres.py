@@ -3,6 +3,8 @@ import psycopg2
 import time
 import subprocess
 import requests
+from pathlib import Path
+import paho.mqtt.client as mqtt
 
 from gpiozero import OutputDevice, LED
 from time import sleep
@@ -10,6 +12,57 @@ from datetime import datetime
 from iot_hub_local import enviar_evento
 from evidencia_local import guardar_evidencia_local
 from evidencia_bd_local import guardar_evidencia_bd
+
+# ==========================================
+# CONFIGURACIÓN DE MÓDULO DE VOZ (AUDIO + MQTT)
+# ==========================================
+CARPETA_AUDIOS = Path("/home/capstonejt/proyecto-capstone/audios")
+_proceso_audio = None
+
+def reproducir_audio(nombre: str):
+    global _proceso_audio
+    try:
+        ruta = CARPETA_AUDIOS / f"{nombre}.mp3"
+        if not ruta.is_file():
+            print(f"⚠️ Audio no encontrado: {ruta}", flush=True)
+            return
+        if _proceso_audio and _proceso_audio.poll() is None:
+            _proceso_audio.terminate()
+        print(f"▶️ Reproduciendo audio: {ruta.name}", flush=True)
+        _proceso_audio = subprocess.Popen(
+            ["mpg123", "-a", "default:CARD=Headphones", "-q", str(ruta)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+    except Exception as e:
+        print(f"⚠️ Error reproduciendo audio {nombre}: {e}", flush=True)
+
+def _on_connect_audio(client, userdata, flags, rc):
+    if rc == 0:
+        client.subscribe("portero/audio")
+        print("✅ Conectado y suscrito al tópico MQTT portero/audio", flush=True)
+    else:
+        print(f"⚠️ Error de conexión MQTT audio (rc={rc})", flush=True)
+
+def _on_audio_mqtt(client, userdata, msg):
+    clave = msg.payload.decode("utf-8").strip()
+    print(f"🔊 Orden de voz recibida por MQTT: {clave}", flush=True)
+    reproducir_audio(clave)
+
+def iniciar_escucha_audio_mqtt():
+    try:
+        try:
+            cliente_audio = mqtt.Client(mqtt.CallbackAPIVersion.VERSION1)
+        except AttributeError:
+            cliente_audio = mqtt.Client()
+
+        cliente_audio.on_connect = _on_connect_audio
+        cliente_audio.message_callback_add("portero/audio", _on_audio_mqtt)
+        cliente_audio.reconnect_delay_set(min_delay=1, max_delay=10)
+        cliente_audio.connect("localhost", 1883, 60)
+        cliente_audio.loop_start()
+    except Exception as e:
+        print(f"⚠️ No se pudo iniciar escucha MQTT de audio: {e}", flush=True)
 
 # ==========================================
 # CONFIGURACIÓN DE HARDWARE (GPIO)
@@ -41,16 +94,17 @@ for col in COLS:
 # VARIABLES DE ESTADO
 # ==========================================
 codigo_ingresado = ""
+ultima_tecla_tiempo = 0.0
 intentos_fallidos = 0
 bloqueado = False
 tiempo_bloqueo = 0
 ultimo_intento_fallido = 0.0
 TIEMPO_REINICIO_INTENTOS = 300  # 5 minutos (300 s) de inactividad para reiniciar fallos
+TIEMPO_LIMPIEZA_BUFFER = 15     # 15 segundos para descartar dígitos sueltos
 
 casa_llamada_actual = 0
 tiempo_llamada_actual = 0.0
 VENTANA_LLAMADA_CASA = 180  # 3 minutos de sesión activa tras tocar timbre
-
 
 def obtener_casa_en_llamada():
     global casa_llamada_actual, tiempo_llamada_actual
@@ -59,7 +113,6 @@ def obtener_casa_en_llamada():
     casa_llamada_actual = 0
     tiempo_llamada_actual = 0.0
     return 0
-
 
 # ==========================================
 # FUNCIONES DE BASE DE DATOS Y NOTIFICACIONES
@@ -71,7 +124,6 @@ def conectar_bd():
         user="capstone",
         password="capstone123"
     )
-
 
 def validar_codigo(codigo):
     conexion = conectar_bd()
@@ -141,7 +193,6 @@ def validar_codigo(codigo):
     conexion.close()
     return {"valido": False, "motivo": "invalido"}
 
-
 def guardar_historial(usuario, tipo_usuario, acceso):
     conexion = conectar_bd()
     cursor = conexion.cursor()
@@ -153,8 +204,7 @@ def guardar_historial(usuario, tipo_usuario, acceso):
 
     conexion.commit()
     conexion.close()
-    print("✅ Historial guardado")
-
+    print("✅ Historial guardado", flush=True)
 
 def guardar_notificacion(mensaje, vivienda_id):
     conexion = conectar_bd()
@@ -184,8 +234,7 @@ def guardar_notificacion(mensaje, vivienda_id):
 
     conexion.commit()
     conexion.close()
-    print("✅ Notificación guardada")
-
+    print("✅ Notificación guardada", flush=True)
 
 def enviar_push_alerta(titulo, mensaje, vivienda_id=0):
     try:
@@ -198,16 +247,15 @@ def enviar_push_alerta(titulo, mensaje, vivienda_id=0):
             },
             timeout=5
         )
-        print("📲 Push de alerta enviada")
+        print("📲 Push de alerta enviada", flush=True)
     except Exception as e:
-        print(f"⚠️ Error enviando push de alerta: {e}")
-
+        print(f"⚠️ Error enviando push de alerta: {e}", flush=True)
 
 # ==========================================
 # FUNCIONES DE CONTROL FÍSICO
 # ==========================================
 def abrir_puerta():
-    print("✅ ABRIENDO PUERTA")
+    print("✅ ABRIENDO PUERTA", flush=True)
     relay.on()
     sleep(10)
     relay.off()
@@ -226,7 +274,7 @@ def capturar_foto():
         if resp.status_code == 200:
             return ruta, nombre
     except Exception as e:
-        print(f"⚠️ Stream no disponible, usando rpicam-still: {e}")
+        print(f"⚠️ Stream no disponible, usando rpicam-still: {e}", flush=True)
 
     subprocess.run([
         "rpicam-still",
@@ -252,12 +300,12 @@ def acceso_incorrecto():
     led_verde.off()
     led_rojo.on()
 
-
 # ==========================================
 # LÓGICA PRINCIPAL DEL TECLADO
 # ==========================================
 def procesar_tecla(tecla):
     global codigo_ingresado
+    global ultima_tecla_tiempo
     global intentos_fallidos
     global bloqueado
     global tiempo_bloqueo
@@ -272,25 +320,32 @@ def procesar_tecla(tecla):
             bloqueado = False
             intentos_fallidos = 0
             ultimo_intento_fallido = 0.0
-            print("✅ Sistema desbloqueado")
+            print("✅ Sistema desbloqueado", flush=True)
         else:
             restante = int(tiempo_bloqueo - ahora)
-            print(f"🔒 Bloqueado {restante}s")
+            print(f"🔒 Bloqueado {restante}s", flush=True)
         return
+
+    # Limpiar búfer si pasaron más de 15 segundos desde la última tecla pulsada
+    if codigo_ingresado and (ahora - ultima_tecla_tiempo) > TIEMPO_LIMPIEZA_BUFFER:
+        print("🔄 Búfer de teclado limpiado por inactividad (15s)", flush=True)
+        codigo_ingresado = ""
+    ultima_tecla_tiempo = ahora
 
     # Reiniciar contador si superó el tiempo de inactividad desde el último fallo
     if intentos_fallidos > 0 and ultimo_intento_fallido > 0:
         if (ahora - ultimo_intento_fallido) >= TIEMPO_REINICIO_INTENTOS:
             print(
                 f"🔄 Contador de intentos fallidos reiniciado por inactividad "
-                f"({TIEMPO_REINICIO_INTENTOS}s)"
+                f"({TIEMPO_REINICIO_INTENTOS}s)",
+                flush=True
             )
             intentos_fallidos = 0
             ultimo_intento_fallido = 0.0
 
     # Confirmar código ingresado (#)
     if tecla == "#":
-        print(f"Código ingresado: {codigo_ingresado}")
+        print(f"Código ingresado: {codigo_ingresado}", flush=True)
         resultado = validar_codigo(codigo_ingresado)
 
         if resultado["valido"]:
@@ -301,8 +356,9 @@ def procesar_tecla(tecla):
             vivienda_id = resultado["vivienda_id"]
 
             if resultado["tipo"] == "residente":
-                print(f"Bienvenido {resultado['nombre']}")
+                print(f"Bienvenido {resultado['nombre']}", flush=True)
                 acceso_correcto()
+                reproducir_audio("codigo_valido")
 
                 msg_residente = (
                     f"✅ Acceso residente: {resultado['nombre']} "
@@ -326,7 +382,7 @@ def procesar_tecla(tecla):
                     url_foto,
                     vivienda_id
                 )
-                print(f"📷 Evidencia: {url_foto}")
+                print(f"📷 Evidencia: {url_foto}", flush=True)
 
                 guardar_historial(resultado["nombre"], "Residente", True)
                 enviar_evento({
@@ -338,8 +394,9 @@ def procesar_tecla(tecla):
                 apagar_leds()
 
             else:
-                print("Bienvenido visitante")
+                print("Bienvenido visitante", flush=True)
                 acceso_correcto()
+                reproducir_audio("codigo_valido")
 
                 codigo_usado = resultado.get("codigo", codigo_ingresado)
                 msg_visitante = (
@@ -364,7 +421,7 @@ def procesar_tecla(tecla):
                     url_foto,
                     vivienda_id
                 )
-                print(f"📷 Evidencia: {url_foto}")
+                print(f"📷 Evidencia: {url_foto}", flush=True)
 
                 guardar_historial(
                     f"Codigo temporal {codigo_usado}",
@@ -400,7 +457,8 @@ def procesar_tecla(tecla):
                     f"(Intento {intentos_fallidos}/3)"
                 )
                 evento_iot = "codigo_ya_utilizado"
-                print("⚠️ Código temporal ya utilizado")
+                audio_error = "codigo_expirado"
+                print("⚠️ Código temporal ya utilizado", flush=True)
             elif motivo == "expirado":
                 vivienda_codigo = resultado.get("vivienda_id", 0)
                 vivienda_destino = casa_activa if casa_activa > 0 else vivienda_codigo
@@ -416,7 +474,8 @@ def procesar_tecla(tecla):
                     f"(Intento {intentos_fallidos}/3)"
                 )
                 evento_iot = "codigo_expirado"
-                print("⏰ Código temporal expirado")
+                audio_error = "codigo_expirado"
+                print("⏰ Código temporal expirado", flush=True)
             else:
                 vivienda_destino = casa_activa
                 tipo_hist = "Intento Fallido"
@@ -426,7 +485,8 @@ def procesar_tecla(tecla):
                     f"código {codigo_ingresado}"
                 )
                 evento_iot = "acceso_fallido"
-                print("❌ Código inválido")
+                audio_error = "codigo_invalido"
+                print("❌ Código inválido", flush=True)
 
             guardar_historial(codigo_ingresado, tipo_hist, False)
             if vivienda_destino > 0:
@@ -444,12 +504,14 @@ def procesar_tecla(tecla):
             })
 
             acceso_incorrecto()
-            print(f"Intento {intentos_fallidos}/3")
+            print(f"Intento {intentos_fallidos}/3", flush=True)
 
             if intentos_fallidos >= 3:
                 bloqueado = True
                 tiempo_bloqueo = time.time() + 30
                 casa_bloqueo = obtener_casa_en_llamada()
+
+                reproducir_audio("sistema_bloqueado")
 
                 msg_bloqueo = (
                     "🚨 Sistema bloqueado por 30 segundos "
@@ -469,7 +531,7 @@ def procesar_tecla(tecla):
                     "motivo": "3 intentos fallidos"
                 })
 
-                print("🚨 SISTEMA BLOQUEADO, REINTENTE EN 30 SEGUNDOS")
+                print("🚨 SISTEMA BLOQUEADO, REINTENTE EN 30 SEGUNDOS", flush=True)
 
                 while time.time() < tiempo_bloqueo:
                     led_rojo.toggle()
@@ -481,11 +543,13 @@ def procesar_tecla(tecla):
                 ultimo_intento_fallido = 0.0
                 casa_llamada_actual = 0
                 tiempo_llamada_actual = 0.0
-                print("✅ Sistema desbloqueado")
+                print("✅ Sistema desbloqueado", flush=True)
+            else:
+                reproducir_audio(audio_error)
 
         codigo_ingresado = ""
 
-    # Timbre por vivienda (*)
+    # Timbre por vivienda (*) -> El audio se dispara SOLO aquí al presionar '*'
     elif tecla == "*":
         if codigo_ingresado in ["1", "2"]:
             vivienda_id = int(codigo_ingresado)
@@ -493,6 +557,8 @@ def procesar_tecla(tecla):
             tiempo_llamada_actual = time.time()
             intentos_fallidos = 0
             ultimo_intento_fallido = 0.0
+
+            reproducir_audio(f"llamando_casa_{vivienda_id}")
 
             guardar_historial(f"Solicitud Casa {vivienda_id}", "Timbre", True)
             guardar_notificacion(
@@ -510,27 +576,27 @@ def procesar_tecla(tecla):
                     params={"vivienda_id": vivienda_id},
                     timeout=5
                 )
-                print(f"Push enviada a Casa {vivienda_id}")
+                print(f"Push enviada a Casa {vivienda_id}", flush=True)
             except Exception as e:
-                print(f"Error enviando push: {e}")
+                print(f"Error enviando push: {e}", flush=True)
 
-            print(f"Timbre Casa {vivienda_id}")
+            print(f"Timbre Casa {vivienda_id}", flush=True)
 
         codigo_ingresado = ""
 
-    # Acumular dígitos
+    # Acumular dígitos (sin reproducir audio hasta confirmar con '#' o '*')
     else:
         apagar_leds()
         codigo_ingresado += tecla
-        print(codigo_ingresado)
-
+        print(f"Tecla: {tecla} | Acumulado: {codigo_ingresado}", flush=True)
 
 # ==========================================
 # BUCLE DE LECTURA DE MATRIZ 4x4
 # ==========================================
-print("Sistema iniciado")
+print("Sistema iniciado", flush=True)
 
 try:
+    iniciar_escucha_audio_mqtt()
     while True:
         for i, row in enumerate(ROWS):
             GPIO.output(row, GPIO.LOW)
