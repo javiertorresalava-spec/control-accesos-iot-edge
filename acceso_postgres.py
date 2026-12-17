@@ -67,7 +67,7 @@ def iniciar_escucha_audio_mqtt():
 # ==========================================
 # CONFIGURACIÓN DE HARDWARE (GPIO)
 # ==========================================
-relay = OutputDevice(17, active_high=True)
+relay = OutputDevice(17, active_high=True, initial_value=False)
 led_verde = LED(26)
 led_rojo = LED(19)
 
