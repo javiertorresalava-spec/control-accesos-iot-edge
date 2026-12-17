@@ -20,7 +20,6 @@ picam2 = Picamera2(tuning=tuning)
 
 config = picam2.create_preview_configuration(
     main={"size": (640, 480), "format": "RGB888"},
-    buffer_count=2
 )
 picam2.configure(config)
 picam2.start()
