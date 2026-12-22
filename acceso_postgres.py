@@ -30,7 +30,7 @@ def reproducir_audio(nombre: str):
             _proceso_audio.terminate()
         print(f"▶️ Reproduciendo audio: {ruta.name}", flush=True)
         _proceso_audio = subprocess.Popen(
-            ["mpg123", "-a", "default:CARD=Headphones", "-q", str(ruta)],
+            ["mpg123", "-a", "default:CARD=Device", "-q", str(ruta)],
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL
         )
@@ -278,7 +278,7 @@ def capturar_foto():
 
     subprocess.run([
         "rpicam-still",
-        "--tuning-file", "/usr/share/libcamera/ipa/rpi/vc4/ov5647_noir.json",
+        "--tuning-file", "/usr/share/libcamera/ipa/rpi/pisp/ov5647_noir.json",
         "-t", "500",
         "-o", ruta
     ])
