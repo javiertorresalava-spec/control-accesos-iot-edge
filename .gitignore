@@ -9,3 +9,5 @@ __pycache__/
 !**/package.json
 .vscode/
 postgres_data/
+pico-subnodos/**/config.py
+*.bak
