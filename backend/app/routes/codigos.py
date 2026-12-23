@@ -121,12 +121,10 @@ def validar_codigo(
         # 2) Código temporal de visitante (ventana de 10 min)
         campo_usado = "utilizado_casa" if punto_norm == "casa" else "utilizado"
         filtro_vivienda = "AND vivienda_id = :vivienda_id" if vivienda_id is not None else ""
-        # Si más adelante quieres exigir paso obligatorio por el ingreso principal
-        # antes de abrir la casa, añade "AND utilizado = true" en la consulta cuando
-        # punto_norm == "casa".
         params = {"codigo": codigo}
         if vivienda_id is not None:
             params["vivienda_id"] = vivienda_id
+
         resultado = conn.execute(
             text(f"""
                 SELECT id, vivienda_id
@@ -142,17 +140,45 @@ def validar_codigo(
         registro = resultado.fetchone()
 
         if not registro:
+            # Diagnosticar el motivo exacto del rechazo
+            check = conn.execute(
+                text("""
+                    SELECT vivienda_id, fecha_expiracion, utilizado, utilizado_casa
+                    FROM codigos_temporales
+                    WHERE codigo = :codigo
+                    ORDER BY id DESC
+                    LIMIT 1
+                """),
+                {"codigo": codigo}
+            ).fetchone()
+
+            if check:
+                ahora_ec = datetime.now(ZoneInfo("America/Guayaquil")).replace(tzinfo=None)
+                if vivienda_id is not None and check.vivienda_id != vivienda_id:
+                    mensaje_error = "Código no pertenece a esta vivienda"
+                elif punto_norm == "casa" and check.utilizado_casa:
+                    mensaje_error = f"Código ya utilizado en Casa {check.vivienda_id}"
+                elif punto_norm == "principal" and check.utilizado:
+                    mensaje_error = "Código ya utilizado en entrada principal"
+                elif check.fecha_expiracion <= ahora_ec:
+                    mensaje_error = "Código expirado"
+                else:
+                    mensaje_error = "Código inválido o expirado"
+            else:
+                mensaje_error = "Código inválido"
+
             enviar_evento(
                 {
                     "evento": "acceso_fallido",
                     "codigo": codigo,
                     "vivienda_id": vivienda_id,
-                    "punto": punto_norm
+                    "punto": punto_norm,
+                    "motivo": mensaje_error
                 }
             )
             return {
                 "valido": False,
-                "mensaje": "Código inválido o expirado"
+                "mensaje": mensaje_error
             }
 
         conn.execute(

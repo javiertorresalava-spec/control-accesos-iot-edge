@@ -10,7 +10,6 @@ _ultima_llamada = {
 }
 VENTANA_LLAMADA_SEGUNDOS = 180
 
-
 def enviar_solicitud_acceso(vivienda_id: int):
     _ultima_llamada["vivienda_id"] = vivienda_id
     _ultima_llamada["timestamp"] = time.time()
@@ -41,6 +40,7 @@ def enviar_solicitud_acceso(vivienda_id: int):
                 data={
                     "tipo": "timbre",
                     "vivienda_id": str(vivienda_id),
+                    "con_camara": "true",
                     "titulo": titulo,
                     "cuerpo": cuerpo
                 },
@@ -51,8 +51,12 @@ def enviar_solicitud_acceso(vivienda_id: int):
 
     return True
 
-
-def enviar_alerta_seguridad(titulo: str, cuerpo: str, vivienda_id: int = 0):
+def enviar_alerta_seguridad(
+    titulo: str,
+    cuerpo: str,
+    vivienda_id: int = 0,
+    con_camara: bool = True
+):
     # Si el evento no trae vivienda_id explícito, asociarlo a la casa que recibió
     # el timbrazo en los últimos 3 minutos
     if vivienda_id == 0:
@@ -86,35 +90,34 @@ def enviar_alerta_seguridad(titulo: str, cuerpo: str, vivienda_id: int = 0):
     es_bloqueo = "bloqueado" in titulo.lower() or "bloqueado" in cuerpo.lower()
     titulo_casa = f"{titulo} (Casa {vivienda_id})"
 
+    # Si es alerta del teclado interior de una casa (sin cámara), evitar tipo="bloqueo"
+    # para que la app no muestre "Contestar y ver cámara" hacia el ingreso principal.
+    if es_bloqueo and con_camara:
+        tipo_push = "bloqueo"
+        alta_prioridad = True
+    elif es_bloqueo and not con_camara:
+        tipo_push = "bloqueo_casa"
+        alta_prioridad = False
+    else:
+        tipo_push = "seguridad" if con_camara else "seguridad_casa"
+        alta_prioridad = False
+
     enviados = 0
     for fila in resultados:
         try:
-            if es_bloqueo:
-                enviar_notificacion(
-                    fila.token,
-                    titulo_casa,
-                    cuerpo,
-                    data={
-                        "tipo": "bloqueo",
-                        "vivienda_id": str(vivienda_id),
-                        "titulo": titulo_casa,
-                        "cuerpo": cuerpo
-                    },
-                    alta_prioridad=True
-                )
-            else:
-                enviar_notificacion(
-                    fila.token,
-                    titulo_casa,
-                    cuerpo,
-                    data={
-                        "tipo": "seguridad",
-                        "vivienda_id": str(vivienda_id),
-                        "titulo": titulo_casa,
-                        "cuerpo": cuerpo
-                    },
-                    alta_prioridad=False
-                )
+            enviar_notificacion(
+                fila.token,
+                titulo_casa,
+                cuerpo,
+                data={
+                    "tipo": tipo_push,
+                    "vivienda_id": str(vivienda_id),
+                    "con_camara": "true" if con_camara else "false",
+                    "titulo": titulo_casa,
+                    "cuerpo": cuerpo
+                },
+                alta_prioridad=alta_prioridad
+            )
             enviados += 1
         except Exception as e:
             print(f"Error enviando alerta push: {e}")
