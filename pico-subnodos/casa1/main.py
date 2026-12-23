@@ -2,7 +2,7 @@
 # main.py — Control de acceso Casa 1 (Pico 2 W / RP2350)
 # MicroPython v1.29.0 + umqtt.simple
 # Solo validación de PIN (permanente o temporal <= 10 min)
-# con punto=casa y apertura remota MQTT. Sin timbre.
+# con punto=casa, botón de salida interior (5 s) y apertura MQTT (10 s).
 # =========================================================
 
 import gc
@@ -27,7 +27,12 @@ except ImportError:
 PROHIBIDOS_WIFI = {23, 24, 25, 29}
 
 def validar_config_pines():
-    usados = [config.PIN_RELE, config.PIN_LED_VERDE, config.PIN_LED_ROJO]
+    usados = [
+        config.PIN_RELE,
+        config.PIN_LED_VERDE,
+        config.PIN_LED_ROJO,
+        config.PIN_BOTON_SALIDA,
+    ]
     usados += config.FILAS + config.COLUMNAS
     conflictos = [p for p in usados if p in PROHIBIDOS_WIFI]
     if conflictos:
@@ -50,6 +55,7 @@ LED_R_OFF = 1 - LED_R_ON
 rele = Pin(config.PIN_RELE, Pin.OUT, value=RELE_OFF)
 led_v = Pin(config.PIN_LED_VERDE, Pin.OUT, value=LED_V_OFF)
 led_r = Pin(config.PIN_LED_ROJO, Pin.OUT, value=LED_R_OFF)
+boton_salida = Pin(config.PIN_BOTON_SALIDA, Pin.IN, Pin.PULL_UP)
 led_placa = Pin("LED", Pin.OUT)
 led_placa.off()
 
@@ -66,6 +72,8 @@ estado = {
     "codigo": "",
     "ultimo_digito_ms": 0,
     "ultima_tecla": None,
+    "ultimo_boton_ms": 0,
+    "led_estado": None,   # "verde", "rojo" o None (fijo hasta nuevo código)
 }
 
 # =========================================================
@@ -82,6 +90,19 @@ def url_encode(texto):
         else:
             salida.append("%{:02X}".format(b))
     return "".join(salida)
+
+def set_led_estado(color):
+    """Mantiene fijo el LED verde o rojo hasta que se ingrese otro código."""
+    estado["led_estado"] = color
+    if color == "verde":
+        led_r.value(LED_R_OFF)
+        led_v.value(LED_V_ON)
+    elif color == "rojo":
+        led_v.value(LED_V_OFF)
+        led_r.value(LED_R_ON)
+    else:
+        led_v.value(LED_V_OFF)
+        led_r.value(LED_R_OFF)
 
 def pulso_led(pin_led, nivel_on, nivel_off, veces=1, ms=120):
     for i in range(veces):
@@ -120,7 +141,7 @@ def http_post(url):
 
 def enviar_alerta(titulo, mensaje):
     url = (
-        "{}/notificaciones/alerta?titulo={}&mensaje={}&vivienda_id={}"
+        "{}/notificaciones/alerta?titulo={}&mensaje={}&vivienda_id={}&tipo=casa"
         .format(
             config.API_URL,
             url_encode(titulo),
@@ -134,7 +155,7 @@ def enviar_alerta(titulo, mensaje):
 def validar_codigo_acceso(pin_ingresado):
     if pin_ingresado in config.CODIGOS_LOCALES:
         print("[PIN] Validado localmente.")
-        return True, "LOCAL"
+        return True, "LOCAL", "Acceso permitido"
 
     url = (
         "{}/codigo/validar?codigo={}&vivienda_id={}&punto=casa"
@@ -144,43 +165,44 @@ def validar_codigo_acceso(pin_ingresado):
     print("[PIN] HTTP {} | respuesta: {}".format(status, data))
 
     if status != 200 or not isinstance(data, dict):
-        return False, None
+        return False, None, "Error de comunicación"
 
+    mensaje = data.get("mensaje", "Código inválido")
     if not bool(data.get("valido", False)):
-        return False, None
+        return False, None, mensaje
 
-    # Doble verificación: asegurar que el código pertenezca a esta vivienda
     vid = data.get("vivienda_id")
     if vid is not None and int(vid) != config.CASA_ID:
         print("[PIN] Código válido, pero pertenece a otra vivienda:", vid)
-        return False, None
+        return False, None, "Código de otra vivienda"
 
-    return True, data.get("tipo", "BACKEND")
+    return True, data.get("tipo", "BACKEND"), mensaje
 
 # =========================================================
 # 3. CONTROL DE PUERTA Y TEMPORIZADORES (NO BLOQUEANTE)
 # =========================================================
-def abrir_puerta(origen="MQTT"):
+def abrir_puerta(origen="MQTT", duracion_seg=None):
+    segundos = config.TIEMPO_APERTURA_SEG if duracion_seg is None else duracion_seg
     ahora = time.ticks_ms()
-    estado["puerta_hasta"] = time.ticks_add(ahora, int(config.TIEMPO_APERTURA_SEG * 1000))
+    estado["puerta_hasta"] = time.ticks_add(ahora, int(segundos * 1000))
     estado["intentos_fallidos"] = 0
     estado["bloqueado_hasta"] = None
     estado["led_r_bloqueo_on"] = False
     estado["codigo"] = ""
 
-    led_r.value(LED_R_OFF)
-    led_v.value(LED_V_ON)
+    # El LED verde queda ENCENDIDO FIJO hasta que se ingrese otro código
+    set_led_estado("verde")
     rele.value(RELE_ON)
-    print("[PUERTA] ABIERTA por {} ({} s)".format(origen, config.TIEMPO_APERTURA_SEG))
+    print("[PUERTA] ABIERTA por {} ({} s)".format(origen, segundos))
 
 def cerrar_puerta():
+    """Cierra el relé de la cerradura; mantiene el LED verde si sigue activo."""
     estado["puerta_hasta"] = None
     rele.value(RELE_OFF)
-    led_v.value(LED_V_OFF)
-    print("[PUERTA] CERRADA (reposo)")
+    print("[PUERTA] CERRADA (relé en reposo)")
 
 def actualizar_temporizadores(ahora):
-    # Cierre automático de la cerradura
+    # Cierre automático del relé (no apaga el LED verde)
     if estado["puerta_hasta"] is not None:
         if time.ticks_diff(ahora, estado["puerta_hasta"]) >= 0:
             cerrar_puerta()
@@ -191,13 +213,13 @@ def actualizar_temporizadores(ahora):
             estado["codigo"] = ""
             print("[PIN] Tiempo agotado. Búfer limpiado.")
 
-    # Bloqueo temporal tras intentos fallidos
+    # Bloqueo temporal tras intentos fallidos (parpadeo rojo 30 s)
     if estado["bloqueado_hasta"] is not None:
         if time.ticks_diff(ahora, estado["bloqueado_hasta"]) >= 0:
             estado["bloqueado_hasta"] = None
             estado["intentos_fallidos"] = 0
             estado["led_r_bloqueo_on"] = False
-            led_r.value(LED_R_OFF)
+            set_led_estado(None)
             print("[SEGURIDAD] Bloqueo finalizado. Teclado operativo.")
         elif time.ticks_diff(ahora, estado["proximo_parpadeo_bloqueo"]) >= 0:
             estado["led_r_bloqueo_on"] = not estado["led_r_bloqueo_on"]
@@ -247,10 +269,11 @@ def al_recibir_mqtt(topic, msg):
         abrir_puerta(origen="MQTT")
     elif cmd == "cerrar":
         cerrar_puerta()
+        set_led_estado(None)
     else:
         print("[MQTT] Comando no reconocido:", cmd)
         if estado["puerta_hasta"] is None:
-            pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=2, ms=120)
+            set_led_estado("rojo")
 
 def conectar_mqtt():
     try:
@@ -294,8 +317,7 @@ def leer_tecla_raw():
 
 def procesar_tecla(tecla):
     ahora = time.ticks_ms()
-
-    # Durante bloqueo por intentos fallidos, solo abre por MQTT
+    # Durante bloqueo por intentos fallidos, solo abre por MQTT o botón interior
     if estado["bloqueado_hasta"] is not None:
         print("[SEGURIDAD] Teclado bloqueado.")
         return
@@ -303,36 +325,50 @@ def procesar_tecla(tecla):
     print("[TECLA] '{}'".format(tecla))
 
     if tecla in "0123456789":
+        # Al empezar a escribir un nuevo código, apaga el LED fijo anterior
+        if not estado["codigo"] and estado["led_estado"] is not None:
+            set_led_estado(None)
+
         if len(estado["codigo"]) < config.LONGITUD_MAX_PIN:
             estado["codigo"] += tecla
             estado["ultimo_digito_ms"] = ahora
-            if estado["puerta_hasta"] is None:
-                pulso_led(led_v, LED_V_ON, LED_V_OFF, veces=1, ms=80)
+            pulso_led(led_v, LED_V_ON, LED_V_OFF, veces=1, ms=70)
         else:
             pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=120)
         print("[PIN] Ingresado:", "*" * len(estado["codigo"]))
 
     elif tecla == "#":
-        # Enter: validar código permanente o temporal en backend (punto=casa)
         pin_actual = estado["codigo"]
         estado["codigo"] = ""
         if not pin_actual:
-            pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=120)
+            set_led_estado("rojo")
             return
 
-        valido, tipo = validar_codigo_acceso(pin_actual)
+        valido, tipo, mensaje = validar_codigo_acceso(pin_actual)
         if valido:
-            abrir_puerta(origen="TECLADO ({})".format(tipo))
+            tipo_low = str(tipo).lower()
+            if tipo_low == "residente":
+                etiqueta_tipo = "residente"
+                titulo_alerta = "Acceso Residente"
+            elif tipo_low == "visitante":
+                etiqueta_tipo = "visitante"
+                titulo_alerta = "Acceso Visitante"
+            else:
+                etiqueta_tipo = "local"
+                titulo_alerta = "Acceso Local"
+
+            abrir_puerta(origen="TECLADO CASA {} ({})".format(config.NUMERO_CASA, tipo))
             enviar_alerta(
-                "Acceso Casa {}".format(config.NUMERO_CASA),
-                "Acceso autorizado por teclado en Casa {}".format(config.NUMERO_CASA),
+                titulo_alerta,
+                "Ingreso {} por medio de Casa {}".format(etiqueta_tipo, config.NUMERO_CASA),
             )
         else:
             estado["intentos_fallidos"] += 1
-            print("[PIN] Inválido ({}/{})".format(
-                estado["intentos_fallidos"], config.MAX_INTENTOS
+            print("[PIN] Rechazado ({}/{}) -> {}".format(
+                estado["intentos_fallidos"], config.MAX_INTENTOS, mensaje
             ))
-            pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=2, ms=140)
+            # El LED rojo queda ENCENDIDO FIJO hasta que se ingrese otro código
+            set_led_estado("rojo")
 
             if estado["intentos_fallidos"] >= config.MAX_INTENTOS:
                 estado["bloqueado_hasta"] = time.ticks_add(
@@ -343,29 +379,33 @@ def procesar_tecla(tecla):
                     config.MAX_INTENTOS, config.BLOQUEO_SEG
                 ))
                 enviar_alerta(
-                    "Alerta de Seguridad",
-                    "Teclado bloqueado {} s por {} intentos fallidos en Casa {}".format(
-                        config.BLOQUEO_SEG, config.MAX_INTENTOS, config.NUMERO_CASA
+                    "Bloqueo Teclado Casa {}".format(config.NUMERO_CASA),
+                    "Teclado de Casa {} bloqueado {} s por {} intentos fallidos ({})".format(
+                        config.NUMERO_CASA, config.BLOQUEO_SEG, config.MAX_INTENTOS, mensaje
+                    ),
+                )
+            else:
+                enviar_alerta(
+                    "Intento Fallido Casa {}".format(config.NUMERO_CASA),
+                    "{} ({}/{}) en el teclado de Casa {}".format(
+                        mensaje, estado["intentos_fallidos"], config.MAX_INTENTOS, config.NUMERO_CASA
                     ),
                 )
 
     elif tecla == "C":
-        # Retroceso: borra el último dígito
         estado["codigo"] = estado["codigo"][:-1]
         estado["ultimo_digito_ms"] = ahora
         pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=60)
         print("[PIN] Retroceso:", "*" * len(estado["codigo"]))
 
     elif tecla == "*":
-        # Solo borra el ingreso actual (no llama al timbre)
         estado["codigo"] = ""
-        pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=140)
+        set_led_estado(None)
+        pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=120)
         print("[PIN] Borrado.")
 
     else:
-        # Teclas A, B y D sin función en puerta de casa
-        if estado["puerta_hasta"] is None:
-            pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=70)
+        pulso_led(led_r, LED_R_ON, LED_R_OFF, veces=1, ms=70)
 
 # =========================================================
 # 6. BUCLE PRINCIPAL
@@ -385,7 +425,6 @@ def main():
             ahora = time.ticks_ms()
             actualizar_temporizadores(ahora)
 
-            # 1) Mantener conexión Wi-Fi
             if not wlan.isconnected():
                 led_placa.off()
                 cli = None
@@ -393,7 +432,6 @@ def main():
                     ultimo_check_wifi = ahora
                     conectar_wifi(wlan, max_espera_s=8)
 
-            # 2) Mantener conexión MQTT y escuchar apertura remota
             elif cli is None:
                 if time.ticks_diff(ahora, ultimo_reintento_mqtt) >= 5000:
                     ultimo_reintento_mqtt = ahora
@@ -415,7 +453,16 @@ def main():
                     led_placa.off()
                     ultimo_reintento_mqtt = ahora
 
-            # 3) Escanear teclado 4x4 con anti-rebote
+            # Botón de salida interior (5 s, funciona incluso con teclado bloqueado o sin Wi-Fi)
+            if boton_salida.value() == 0:
+                if time.ticks_diff(ahora, estado["ultimo_boton_ms"]) >= 500:
+                    estado["ultimo_boton_ms"] = ahora
+                    print("[BOTON] Salida presionada desde el interior.")
+                    abrir_puerta(
+                        origen="BOTON SALIDA CASA {}".format(config.NUMERO_CASA),
+                        duracion_seg=config.TIEMPO_APERTURA_BOTON_SEG,
+                    )
+
             tecla, i, j = leer_tecla_raw()
             if tecla is not None and (i, j) != estado["ultima_tecla"]:
                 time.sleep_ms(25)
@@ -430,7 +477,7 @@ def main():
 
     finally:
         cerrar_puerta()
-        led_r.value(LED_R_OFF)
+        set_led_estado(None)
         led_placa.off()
         if cli is not None:
             try:

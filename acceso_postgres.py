@@ -193,18 +193,18 @@ def validar_codigo(codigo):
     conexion.close()
     return {"valido": False, "motivo": "invalido"}
 
-def guardar_historial(usuario, tipo_usuario, acceso):
+def guardar_historial(usuario, tipo_usuario, acceso, vivienda_id=None):
     conexion = conectar_bd()
     cursor = conexion.cursor()
 
     cursor.execute("""
-        INSERT INTO historial_accesos (usuario, tipo_usuario, acceso)
-        VALUES (%s, %s, %s)
-    """, (usuario, tipo_usuario, acceso))
+        INSERT INTO historial_accesos (usuario, tipo_usuario, acceso, vivienda_id)
+        VALUES (%s, %s, %s, %s)
+    """, (str(usuario)[:120], str(tipo_usuario)[:50], acceso, vivienda_id))
 
     conexion.commit()
     conexion.close()
-    print("✅ Historial guardado", flush=True)
+    print(f"✅ Historial guardado (vivienda_id={vivienda_id})", flush=True)
 
 def guardar_notificacion(mensaje, vivienda_id):
     conexion = conectar_bd()
@@ -236,14 +236,16 @@ def guardar_notificacion(mensaje, vivienda_id):
     conexion.close()
     print("✅ Notificación guardada", flush=True)
 
-def enviar_push_alerta(titulo, mensaje, vivienda_id=0):
+def enviar_push_alerta(titulo, mensaje, vivienda_id=0, guardar_bd=False, tipo="principal"):
     try:
         requests.post(
             "http://localhost:8000/notificaciones/alerta",
             params={
                 "titulo": titulo,
                 "mensaje": mensaje,
-                "vivienda_id": vivienda_id
+                "vivienda_id": vivienda_id,
+                "tipo": tipo,
+                "guardar_bd": "true" if guardar_bd else "false",
             },
             timeout=5
         )
@@ -259,7 +261,6 @@ def abrir_puerta():
     relay.on()
     sleep(10)
     relay.off()
-
 
 def capturar_foto():
     nombre = datetime.now().strftime("%Y%m%d_%H%M%S.jpg")
@@ -285,16 +286,13 @@ def capturar_foto():
 
     return ruta, nombre
 
-
 def apagar_leds():
     led_verde.off()
     led_rojo.off()
 
-
 def acceso_correcto():
     led_rojo.off()
     led_verde.on()
-
 
 def acceso_incorrecto():
     led_verde.off()
@@ -361,8 +359,8 @@ def procesar_tecla(tecla):
                 reproducir_audio("codigo_valido")
 
                 msg_residente = (
-                    f"✅ Acceso residente: {resultado['nombre']} "
-                    f"(Casa {vivienda_id})"
+                    f"✅ Ingreso residente ({resultado['nombre']}) "
+                    f"por medio de acceso principal (Casa {vivienda_id})"
                 )
 
                 guardar_notificacion(msg_residente, vivienda_id)
@@ -377,14 +375,14 @@ def procesar_tecla(tecla):
                 ruta_foto, nombre_foto = capturar_foto()
                 url_foto = guardar_evidencia_local(ruta_foto, nombre_foto)
                 guardar_evidencia_bd(
-                    resultado["nombre"],
+                    f"{resultado['nombre']} (Ingreso principal)",
                     "Residente",
                     url_foto,
                     vivienda_id
                 )
                 print(f"📷 Evidencia: {url_foto}", flush=True)
 
-                guardar_historial(resultado["nombre"], "Residente", True)
+                # Evita duplicar la fila en historial_accesos (guardar_evidencia_bd ya inserta con vivienda_id)
                 enviar_evento({
                     "evento": "acceso_residente",
                     "usuario": resultado["nombre"],
@@ -400,8 +398,8 @@ def procesar_tecla(tecla):
 
                 codigo_usado = resultado.get("codigo", codigo_ingresado)
                 msg_visitante = (
-                    f"✅ Acceso visitante con código temporal {codigo_usado} "
-                    f"(Casa {vivienda_id})"
+                    f"✅ Ingreso visitante (código temporal {codigo_usado}) "
+                    f"por medio de acceso principal (Casa {vivienda_id})"
                 )
 
                 guardar_notificacion(msg_visitante, vivienda_id)
@@ -416,18 +414,14 @@ def procesar_tecla(tecla):
                 ruta_foto, nombre_foto = capturar_foto()
                 url_foto = guardar_evidencia_local(ruta_foto, nombre_foto)
                 guardar_evidencia_bd(
-                    f"Codigo temporal {codigo_usado}",
+                    f"Código temporal {codigo_usado} (Ingreso principal)",
                     "Visitante",
                     url_foto,
                     vivienda_id
                 )
                 print(f"📷 Evidencia: {url_foto}", flush=True)
 
-                guardar_historial(
-                    f"Codigo temporal {codigo_usado}",
-                    "Visitante",
-                    True
-                )
+                # Evita duplicar la fila en historial_accesos (guardar_evidencia_bd ya inserta con vivienda_id)
                 enviar_evento({
                     "evento": "acceso_visitante",
                     "codigo": codigo_usado,
@@ -454,7 +448,7 @@ def procesar_tecla(tecla):
                 titulo_push = "⚠️ Código temporal ya utilizado"
                 msg_fallo = (
                     f"⚠️ Código temporal ya utilizado: {codigo_ingresado}{extra_casa} "
-                    f"(Intento {intentos_fallidos}/3)"
+                    f"en acceso principal (Intento {intentos_fallidos}/3)"
                 )
                 evento_iot = "codigo_ya_utilizado"
                 audio_error = "codigo_expirado"
@@ -471,7 +465,7 @@ def procesar_tecla(tecla):
                 titulo_push = "⏰ Código temporal expirado"
                 msg_fallo = (
                     f"⏰ Código temporal expirado: {codigo_ingresado}{extra_casa} "
-                    f"(Intento {intentos_fallidos}/3)"
+                    f"en acceso principal (Intento {intentos_fallidos}/3)"
                 )
                 evento_iot = "codigo_expirado"
                 audio_error = "codigo_expirado"
@@ -481,14 +475,19 @@ def procesar_tecla(tecla):
                 tipo_hist = "Intento Fallido"
                 titulo_push = "⚠️ Intento de acceso inválido"
                 msg_fallo = (
-                    f"❌ Intento fallido ({intentos_fallidos}/3): "
-                    f"código {codigo_ingresado}"
+                    f"❌ Intento fallido ({intentos_fallidos}/3) "
+                    f"en acceso principal: código {codigo_ingresado}"
                 )
                 evento_iot = "acceso_fallido"
                 audio_error = "codigo_invalido"
                 print("❌ Código inválido", flush=True)
 
-            guardar_historial(codigo_ingresado, tipo_hist, False)
+            guardar_historial(
+                f"{codigo_ingresado} (Ingreso principal)",
+                tipo_hist,
+                False,
+                vivienda_id=vivienda_destino if vivienda_destino > 0 else None
+            )
             if vivienda_destino > 0:
                 guardar_notificacion(msg_fallo, vivienda_destino)
                 enviar_push_alerta(
@@ -514,7 +513,7 @@ def procesar_tecla(tecla):
                 reproducir_audio("sistema_bloqueado")
 
                 msg_bloqueo = (
-                    "🚨 Sistema bloqueado por 30 segundos "
+                    "🚨 Sistema bloqueado por 30 segundos en acceso principal "
                     "debido a 3 intentos fallidos"
                 )
 
@@ -560,7 +559,12 @@ def procesar_tecla(tecla):
 
             reproducir_audio(f"llamando_casa_{vivienda_id}")
 
-            guardar_historial(f"Solicitud Casa {vivienda_id}", "Timbre", True)
+            guardar_historial(
+                f"Solicitud Casa {vivienda_id} (Ingreso principal)",
+                "Timbre",
+                True,
+                vivienda_id=vivienda_id
+            )
             guardar_notificacion(
                 f"🔔 Alguien está llamando a la puerta de Casa {vivienda_id}",
                 vivienda_id

@@ -97,6 +97,11 @@ def validar_codigo(
 
         usuario = res_usuario.fetchone()
         if usuario:
+            ubicacion = (
+                "Ingreso principal"
+                if punto_norm == "principal"
+                else f"Casa {usuario.vivienda_id}"
+            )
             enviar_evento(
                 {
                     "evento": "acceso_exitoso",
@@ -106,9 +111,10 @@ def validar_codigo(
                 }
             )
             guardar_evento(
-                usuario=usuario.nombre,
+                usuario=f"{usuario.nombre} ({ubicacion})",
                 tipo_usuario="Residente",
-                acceso=True
+                acceso=True,
+                vivienda_id=usuario.vivienda_id
             )
             return {
                 "valido": True,
@@ -140,7 +146,6 @@ def validar_codigo(
         registro = resultado.fetchone()
 
         if not registro:
-            # Diagnosticar el motivo exacto del rechazo
             check = conn.execute(
                 text("""
                     SELECT vivienda_id, fecha_expiracion, utilizado, utilizado_casa
@@ -156,26 +161,54 @@ def validar_codigo(
                 ahora_ec = datetime.now(ZoneInfo("America/Guayaquil")).replace(tzinfo=None)
                 if vivienda_id is not None and check.vivienda_id != vivienda_id:
                     mensaje_error = "Código no pertenece a esta vivienda"
+                    vivienda_evento = vivienda_id
                 elif punto_norm == "casa" and check.utilizado_casa:
                     mensaje_error = f"Código ya utilizado en Casa {check.vivienda_id}"
+                    vivienda_evento = vivienda_id if vivienda_id is not None else check.vivienda_id
                 elif punto_norm == "principal" and check.utilizado:
                     mensaje_error = "Código ya utilizado en entrada principal"
+                    vivienda_evento = vivienda_id if vivienda_id is not None else check.vivienda_id
                 elif check.fecha_expiracion <= ahora_ec:
                     mensaje_error = "Código expirado"
+                    vivienda_evento = vivienda_id if vivienda_id is not None else check.vivienda_id
                 else:
                     mensaje_error = "Código inválido o expirado"
+                    vivienda_evento = vivienda_id if vivienda_id is not None else check.vivienda_id
+                tipo_usr = "Visitante"
+                etiqueta_base = f"Código temporal {codigo}"
             else:
                 mensaje_error = "Código inválido"
+                vivienda_evento = vivienda_id
+                tipo_usr = "Desconocido"
+                etiqueta_base = f"Código {codigo}"
+
+            ubicacion = (
+                "Ingreso principal"
+                if punto_norm == "principal"
+                else (f"Casa {vivienda_id}" if vivienda_id is not None else "Casa")
+            )
 
             enviar_evento(
                 {
                     "evento": "acceso_fallido",
                     "codigo": codigo,
-                    "vivienda_id": vivienda_id,
+                    "vivienda_id": vivienda_evento,
                     "punto": punto_norm,
                     "motivo": mensaje_error
                 }
             )
+
+            if vivienda_evento is not None:
+                try:
+                    guardar_evento(
+                        usuario=f"{etiqueta_base} - {mensaje_error} ({ubicacion})",
+                        tipo_usuario=tipo_usr,
+                        acceso=False,
+                        vivienda_id=vivienda_evento
+                    )
+                except Exception as e:
+                    print(f"[AVISO] No se pudo guardar intento fallido en historial_accesos: {e}")
+
             return {
                 "valido": False,
                 "mensaje": mensaje_error
@@ -200,28 +233,34 @@ def validar_codigo(
             }
         )
 
-        etiqueta_usuario = (
-            f"Codigo temporal {codigo}"
+        ubicacion = (
+            "Ingreso principal"
             if punto_norm == "principal"
-            else f"Codigo temporal {codigo} (Casa {registro.vivienda_id})"
+            else f"Casa {registro.vivienda_id}"
         )
-        guardar_evento(
-            usuario=etiqueta_usuario,
-            tipo_usuario="Visitante",
-            acceso=True
-        )
+        etiqueta_usuario = f"Código temporal {codigo} ({ubicacion})"
 
+        url_foto = None
         if punto_norm == "principal":
             try:
-                guardar_evidencia_azure(
-                    usuario=f"Codigo temporal {codigo}",
+                url_foto = guardar_evidencia_azure(
+                    usuario=etiqueta_usuario,
                     tipo_usuario="Visitante",
                     ruta_local="/fotos/visitante1.jpg",
                     nombre_blob=f"{codigo}.jpg",
-                    vivienda_id=registro.vivienda_id
+                    vivienda_id=registro.vivienda_id,
+                    registrar_historial=False
                 )
             except Exception as e:
                 print(f"[AVISO] No se pudo subir evidencia Azure: {e}")
+
+        guardar_evento(
+            usuario=etiqueta_usuario,
+            tipo_usuario="Visitante",
+            acceso=True,
+            evidencia_foto=url_foto,
+            vivienda_id=registro.vivienda_id
+        )
 
         return {
             "valido": True,
