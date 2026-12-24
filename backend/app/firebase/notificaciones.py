@@ -97,7 +97,7 @@ def enviar_alerta_seguridad(
         alta_prioridad = True
     elif es_bloqueo and not con_camara:
         tipo_push = "bloqueo_casa"
-        alta_prioridad = False
+        alta_prioridad = True
     else:
         tipo_push = "seguridad" if con_camara else "seguridad_casa"
         alta_prioridad = False
