@@ -18,9 +18,11 @@ def registrar_token(
             text("""
                 DELETE FROM fcm_tokens
                 WHERE vivienda_id = :vivienda_id
+                OR token = :token
             """),
             {
-                "vivienda_id": vivienda_id
+                "vivienda_id": vivienda_id,
+                "token": token
             }
         )
 
