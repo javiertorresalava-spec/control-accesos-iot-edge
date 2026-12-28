@@ -34,7 +34,6 @@ AUDIOS_PERMITIDOS = {
     "no_autorizado",
 }
 
-
 @asynccontextmanager
 async def lifespan(app):
     print("Intentando conectar a Mosquitto...")
@@ -50,13 +49,11 @@ async def lifespan(app):
     client.loop_stop()
     client.disconnect()
 
-
 app = FastAPI(
     title="Control de Accesos API",
     version="1.0",
     lifespan=lifespan
 )
-
 
 @app.get("/camara")
 def obtener_camara(request: Request):
@@ -104,13 +101,11 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-
 @app.get("/")
 def root():
     return {
         "mensaje": "Backend funcionando correctamente"
     }
-
 
 @app.get("/status")
 def status():
@@ -125,6 +120,98 @@ def status():
         "total_viviendas": total
     }
 
+@app.get("/resumen")
+def obtener_resumen(vivienda_id: int):
+    with engine.connect() as conn:
+        fila_hist = conn.execute(
+            text("""
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE acceso IS TRUE
+                          AND LOWER(TRIM(COALESCE(tipo_usuario, ''))) IN ('residente', 'visitante')
+                          AND fecha >= date_trunc('day', LOCALTIMESTAMP)
+                    ) AS reg_hoy,
+                    COUNT(*) FILTER (
+                        WHERE acceso IS TRUE
+                          AND LOWER(TRIM(COALESCE(tipo_usuario, ''))) IN ('residente', 'visitante')
+                          AND fecha >= date_trunc('week', LOCALTIMESTAMP)
+                    ) AS reg_semana,
+                    COUNT(*) FILTER (
+                        WHERE acceso IS TRUE
+                          AND LOWER(TRIM(COALESCE(tipo_usuario, ''))) IN ('residente', 'visitante')
+                          AND fecha >= date_trunc('month', LOCALTIMESTAMP)
+                    ) AS reg_mes,
+                    COUNT(*) FILTER (
+                        WHERE acceso IS TRUE
+                          AND LOWER(TRIM(COALESCE(tipo_usuario, ''))) IN ('residente', 'visitante')
+                    ) AS reg_todo,
+                    COUNT(*) FILTER (
+                        WHERE evidencia_foto IS NOT NULL
+                          AND TRIM(evidencia_foto) <> ''
+                          AND fecha >= date_trunc('day', LOCALTIMESTAMP)
+                    ) AS fotos_hoy,
+                    COUNT(*) FILTER (
+                        WHERE evidencia_foto IS NOT NULL
+                          AND TRIM(evidencia_foto) <> ''
+                          AND fecha >= date_trunc('week', LOCALTIMESTAMP)
+                    ) AS fotos_semana,
+                    COUNT(*) FILTER (
+                        WHERE evidencia_foto IS NOT NULL
+                          AND TRIM(evidencia_foto) <> ''
+                          AND fecha >= date_trunc('month', LOCALTIMESTAMP)
+                    ) AS fotos_mes,
+                    COUNT(*) FILTER (
+                        WHERE evidencia_foto IS NOT NULL
+                          AND TRIM(evidencia_foto) <> ''
+                    ) AS fotos_todo
+                FROM historial_accesos
+                WHERE vivienda_id = :vivienda_id
+            """),
+            {"vivienda_id": vivienda_id},
+        ).mappings().one()
+
+        fila_notif = conn.execute(
+            text("""
+                SELECT
+                    COUNT(*) FILTER (
+                        WHERE fecha >= date_trunc('day', LOCALTIMESTAMP)
+                    ) AS alertas_hoy,
+                    COUNT(*) FILTER (
+                        WHERE fecha >= date_trunc('week', LOCALTIMESTAMP)
+                    ) AS alertas_semana,
+                    COUNT(*) FILTER (
+                        WHERE fecha >= date_trunc('month', LOCALTIMESTAMP)
+                    ) AS alertas_mes,
+                    COUNT(*) AS alertas_todo
+                FROM notificaciones
+                WHERE vivienda_id = :vivienda_id
+            """),
+            {"vivienda_id": vivienda_id},
+        ).mappings().one()
+
+    return {
+        "vivienda_id": vivienda_id,
+        "hoy": {
+            "registros": int(fila_hist["reg_hoy"] or 0),
+            "alertas": int(fila_notif["alertas_hoy"] or 0),
+            "fotos": int(fila_hist["fotos_hoy"] or 0),
+        },
+        "semana": {
+            "registros": int(fila_hist["reg_semana"] or 0),
+            "alertas": int(fila_notif["alertas_semana"] or 0),
+            "fotos": int(fila_hist["fotos_semana"] or 0),
+        },
+        "mes": {
+            "registros": int(fila_hist["reg_mes"] or 0),
+            "alertas": int(fila_notif["alertas_mes"] or 0),
+            "fotos": int(fila_hist["fotos_mes"] or 0),
+        },
+        "todo": {
+            "registros": int(fila_hist["reg_todo"] or 0),
+            "alertas": int(fila_notif["alertas_todo"] or 0),
+            "fotos": int(fila_hist["fotos_todo"] or 0),
+        },
+    }
 
 app.mount(
     "/static",
@@ -132,14 +219,12 @@ app.mount(
     name="static"
 )
 
-
 @app.post("/auth/test")
 def auth_test(data: dict):
     return {
         "mensaje": "token recibido",
         "correo": data.get("correo"),
     }
-
 
 @app.post("/auth/login")
 def login(data: dict):
